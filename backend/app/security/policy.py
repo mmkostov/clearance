@@ -97,8 +97,10 @@ def format_untrusted_chunk(chunk_id: str, title: str, groups: Sequence[str], con
     safe_id = sanitize_metadata_text(chunk_id)
     safe_title = sanitize_metadata_text(title)
     safe_groups = sanitize_metadata_text(", ".join(groups))
+    # Prevent closing tag spoofing inside untrusted content.
+    safe_content = content.replace("</untrusted_document>", "[/untrusted_document]")
     return (
         f'<untrusted_document chunk_id="{safe_id}" title="{safe_title}" groups="{safe_groups}">\n'
-        f"{content}\n"
+        f"{safe_content}\n"
         "</untrusted_document>"
     )
