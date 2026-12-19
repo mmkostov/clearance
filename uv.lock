@@ -1453,20 +1453,18 @@ wheels = [
 
 [[package]]
 name = "langchain-pinecone"
-version = "0.2.13"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "langchain-core" },
-    { name = "langchain-openai" },
     { name = "numpy" },
     { name = "pinecone", extra = ["asyncio"] },
     { name = "pydantic" },
-    { name = "simsimd" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5f/e9/b52029651f6f8c0c585f26ae665a8ef34cd36a47b2590a2cd3a1a0b11d9d/langchain_pinecone-0.2.13.tar.gz", hash = "sha256:294a6da7e1a81d5805060e37639d3e4fb72cb239d651a34a4d1f81ba096f473a", size = 40655, upload-time = "2025-11-02T19:11:45.842Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/a9/e98ec5e3ca851f3eb9f93e5a3293d08e1a7c5f160fb07cb595db2896a91e/langchain_pinecone-0.3.0.tar.gz", hash = "sha256:f0b4cfbbd99cd4f95fc54f06e6f0f2dd90fe015314da68982cd85e897394908b", size = 51297, upload-time = "2026-12-15T16:25:59.883Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/cf/27ec504e2fa92e73d49bc49f4345d82e5b6e75158c56092f5140f6afc8bd/langchain_pinecone-0.2.13-py3-none-any.whl", hash = "sha256:2f9db3f9d8c634e8716eb8fb65a405458083c4d52810be76294665e2d75ad65a", size = 26232, upload-time = "2025-11-02T19:11:44.749Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/4a/f6d8c7ea5d5d670a74a27c88156336a84813498d93ce5d7f348597659901/langchain_pinecone-0.3.0-py3-none-any.whl", hash = "sha256:ee1775179d72dd93b10cb5687e85cdd016c39ef8ef2f99cb990eae9a9419d6cb", size = 26184, upload-time = "2026-12-15T16:25:58.849Z" },
 ]
 
 [[package]]
