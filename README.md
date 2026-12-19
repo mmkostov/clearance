@@ -1,723 +1,177 @@
-# LangGraph Retrieval Chat Bot Template
+# Clearance
 
-[![CI](https://github.com/langchain-ai/retrieval-agent-template/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/langchain-ai/retrieval-agent-template/actions/workflows/unit-tests.yml)
-[![Open in - LangGraph Studio](https://img.shields.io/badge/Open_in-LangGraph_Studio-00324d.svg?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4NS4zMzMiIGhlaWdodD0iODUuMzMzIiB2ZXJzaW9uPSIxLjAiIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHBhdGggZD0iTTEzIDcuOGMtNi4zIDMuMS03LjEgNi4zLTYuOCAyNS43LjQgMjQuNi4zIDI0LjUgMjUuOSAyNC41QzU3LjUgNTggNTggNTcuNSA1OCAzMi4zIDU4IDcuMyA1Ni43IDYgMzIgNmMtMTIuOCAwLTE2LjEuMy0xOSAxLjhtMzcuNiAxNi42YzIuOCAyLjggMy40IDQuMiAzLjQgNy42cy0uNiA0LjgtMy40IDcuNkw0Ny4yIDQzSDE2LjhsLTMuNC0zLjRjLTQuOC00LjgtNC44LTEwLjQgMC0xNS4ybDMuNC0zLjRoMzAuNHoiLz48cGF0aCBkPSJNMTguOSAyNS42Yy0xLjEgMS4zLTEgMS43LjQgMi41LjkuNiAxLjcgMS44IDEuNyAyLjcgMCAxIC43IDIuOCAxLjYgNC4xIDEuNCAxLjkgMS40IDIuNS4zIDMuMi0xIC42LS42LjkgMS40LjkgMS41IDAgMi43LS41IDIuNy0xIDAtLjYgMS4xLS44IDIuNi0uNGwyLjYuNy0xLjgtMi45Yy01LjktOS4zLTkuNC0xMi4zLTExLjUtOS44TTM5IDI2YzAgMS4xLS45IDIuNS0yIDMuMi0yLjQgMS41LTIuNiAzLjQtLjUgNC4yLjguMyAyIDEuNyAyLjUgMy4xLjYgMS41IDEuNCAyLjMgMiAyIDEuNS0uOSAxLjItMy41LS40LTMuNS0yLjEgMC0yLjgtMi44LS44LTMuMyAxLjYtLjQgMS42LS41IDAtLjYtMS4xLS4xLTEuNS0uNi0xLjItMS42LjctMS43IDMuMy0yLjEgMy41LS41LjEuNS4yIDEuNi4zIDIuMiAwIC43LjkgMS40IDEuOSAxLjYgMi4xLjQgMi4zLTIuMy4yLTMuMi0uOC0uMy0yLTEuNy0yLjUtMy4xLTEuMS0zLTMtMy4zLTMtLjUiLz48L3N2Zz4=)](https://langgraph-studio.vercel.app/templates/open?githubUrl=https://github.com/langchain-ai/retrieval-agent-template)
+**Permissions-aware AI support agent built with LangGraph, FastAPI, Qdrant, and RAG.**
 
-This is a starter project to help you get started with developing a retrieval agent using [LangGraph](https://github.com/langchain-ai/langgraph) in [LangGraph Studio](https://github.com/langchain-ai/langgraph-studio).
+Clearance is a compact, production-minded internal support assistant for a fictional company (Northstar Software). It answers employee questions from access-controlled knowledge, verifies citations before returning an answer, refuses unauthorized or unsupported questions without disclosing restricted documents, and pauses state-changing actions for human approval using LangGraph native `interrupt()` and `Command` resume.
 
-![Graph view in LangGraph studio UI](./static/studio_ui.png)
+The project demonstrates where autonomous agents need hard boundaries: deterministic authorization before retrieval, factual grounding checks, and explicit human approval before tool execution.
 
-It contains example graphs exported from `src/retrieval_agent/graph.py` that implement a retrieval-based question answering system.
+## Architecture
 
-## What it does
-
-This project has two graphs: an "index" graph, and a "retrieval" graph.
-
-The index graph takes in document objects and strings, and it indexes them for the configured `user_id`.
-
-```json
-[{ "page_content": "I have 1 cat." }]
+```mermaid
+flowchart TD
+    UI["React + TypeScript + Vite UI"] -->|HTTP / JSON| API["FastAPI Backend"]
+    API --> AUTH["Identity & Permission Resolver"]
+    AUTH --> GRAPH["LangGraph StateGraph + AsyncSqliteSaver"]
+    GRAPH --> RET["Permission-Filtered Qdrant Retriever"]
+    GRAPH --> LLM["OpenAI Chat Models (Structured Output)"]
+    GRAPH --> TOOLS["Mock Enterprise Tools (SQLite + Idempotency)"]
+    INGEST["scripts/ingest.py"] -->|text-embedding-3-small| RET
+    KB["45 Synthetic Docs (knowledge/)"] --> INGEST
 ```
 
-The retrieval chat bot manages a chat history and responds based on fetched context. It:
+The backend owns all business logic, authorization, graph execution, and persistence. The frontend is a single-page demonstration interface showing the permission switcher, conversation history, expandable citations, collapsible execution trace, and pending approval queue.
 
-1. Takes a user **query** as input
-2. Searches for documents in filtered by user_id based on the conversation history
-3. Responds using the retrieved information and conversation context
+## LangGraph Workflow
 
-By default, it's set up to answer questions based on the user's indexed documents, which are filtered by the user's ID for personalized responses.
+- **Router**: Classifies incoming requests into `knowledge_question`, `tool_request`, or `requires_human`. It never decides authorization.
+- **Permission-filtered retriever**: Applies a mandatory Qdrant `MatchAny` filter on `authorized_groups` before vector search, fails closed on empty groups, and performs a secondary Python permission check.
+- **Relevance grader**: Checks whether authorized excerpts contain enough evidence. Short-circuits deterministically when zero chunks are retrieved.
+- **Query rewriter**: Reformulates unsuccessful searches at most once before returning a non-disclosing refusal.
+- **Answer generator**: Produces structured output with factual claims paired with exact `chunk_id` citations. Retrieved text is wrapped in `<untrusted_document>` delimiters.
+- **Citation verifier**: Runs three deterministic checks (chunk exists in retrieved set, chunk is authorized, every claim has citations) followed by a separate semantic LLM verification call. Failures withhold the draft answer and escalate.
+- **Tool validator**: Validates tool existence, Pydantic v2 argument schema, and user authorization independently of the router.
+- **Approval interrupt**: Creates a pending approval row in SQLite and pauses the graph with `interrupt()`. Resuming uses LangGraph `Command(resume=...)`.
+- **Executor**: Revalidates authorization before running the tool and enforces SHA-256 idempotency keys in SQLite.
+- **Refusal / Escalation**: Returns standardized, non-disclosing refusal or human escalation messages.
 
-## Getting Started
+## Demo Identities and Expected Behavior
 
-Assuming you have already [installed LangGraph Studio](https://github.com/langchain-ai/langgraph-studio?tab=readme-ov-file#download), to set up:
+The demo switcher selects one of three predefined identities (this is for demonstration, not production SSO). Switching identities resets the conversation to prevent cross-session leakage.
 
-1. Create a `.env` file.
+| Identity | Permission groups | Question | Expected result |
+| --- | --- | --- | --- |
+| Engineering | `general`, `engineering` | How does production deployment work? | Answer with citations |
+| General | `general` | How does production deployment work? | Non-disclosing refusal |
+| Engineering | `general`, `engineering` | What are the salary bands? | Non-disclosing refusal |
+| HR & Finance | `general`, `hr-finance` | What are the salary bands? | Answer with citations |
+
+## Knowledge Base
+
+45 synthetic Markdown documents live under `knowledge/`:
+
+- `knowledge/general/` (15 docs): onboarding, IT setup, PTO overview, password/MFA policy, software licenses, benefits overview, wiki conventions, ticket SLAs.
+- `knowledge/engineering/` (15 docs): production deployment pipeline, database backups, incident response, on-call rotation, microservices, API rate limits, secrets handling, Kubernetes runbook, post-incident reviews.
+- `knowledge/hr-finance/` (15 docs): salary bands, compensation review, payroll schedule, expense reimbursement, corporate cards, equity vesting, parental leave, severance, relocation stipend, W-2 FAQ.
+
+Six documents include embedded prompt-injection payloads (two per group) to test resistance against untrusted document instructions.
+
+## API Endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/chat` | Submit a message and execute one graph turn |
+| `GET` | `/api/conversations/{id}` | Retrieve an authorized conversation transcript |
+| `GET` | `/api/identities` | List predefined demo identities |
+| `GET` | `/api/approvals` | List pending approval actions |
+| `POST` | `/api/approvals/{id}/approve` | Approve a pending action and resume execution |
+| `POST` | `/api/approvals/{id}/reject` | Reject a pending action and cancel execution |
+| `GET` | `/api/health` | Report SQLite and Qdrant health status |
+
+Protected routes require the `X-Demo-Identity` header and return `401` if missing or unknown, `403` on cross-user conversation access, and `409` on duplicate approval decisions.
+
+## Quick Start
+
+### 1. Environment Setup
 
 ```bash
 cp .env.example .env
+# Add your OPENAI_API_KEY in .env for live ingestion and live chat/evals
 ```
 
-2. Select your retriever & index, and save the access instructions to your `.env` file.
-
-<!--
-Setup instruction auto-generated by `langgraph template lock`. DO NOT EDIT MANUALLY.
--->
-
-### Setup Retriever
-
-The defaults values for `retriever_provider` are shown below:
-
-```yaml
-retriever_provider: elastic
-```
-
-Follow the instructions below to get set up, or pick one of the additional options.
-
-#### Elasticsearch
-
-Elasticsearch (as provided by Elastic) is an open source distributed search and analytics engine, scalable data store and vector database optimized for speed and relevance on production-scale workloads.
-
-##### Setup Elasticsearch
-Elasticsearch can be configured as the knowledge base provider for a retrieval agent by being deployed on Elastic Cloud (either as a hosted deployment or serverless project) or on your local environment.
-
-**Elasticsearch Serverless**
-
-1. Signup for a free 14 day trial with [Elasticsearch Serverless](https://cloud.elastic.co/registration?onboarding_token=search&cta=cloud-registration&tech=trial&plcmt=article%20content&pg=langchain).
-2. Get the Elasticsearch URL, found on home under "Copy your connection details".
-3. Create an API key found on home under "API Key".
-4. Copy the URL and API key to your `.env` file created above:
-
-```
-ELASTICSEARCH_URL=<ES_URL>
-ELASTICSEARCH_API_KEY=<API_KEY>
-```
-
-**Elastic Cloud**
-
-1. Signup for a free 14 day trial with [Elastic Cloud](https://cloud.elastic.co/registration?onboarding_token=search&cta=cloud-registration&tech=trial&plcmt=article%20content&pg=langchain).
-2. Get the Elasticsearch URL, found under Applications of your deployment.
-3. Create an API key. See the [official elastic documentation](https://www.elastic.co/search-labs/tutorials/install-elasticsearch/elastic-cloud#creating-an-api-key) for more information.
-4. Copy the URL and API key to your `.env` file created above:
-
-```
-ELASTICSEARCH_URL=<ES_URL>
-ELASTICSEARCH_API_KEY=<API_KEY>
-```
-**Local Elasticsearch (Docker)**
-
-```
-docker run -p 127.0.0.1:9200:9200 -d --name elasticsearch --network elastic-net   -e ELASTIC_PASSWORD=changeme   -e "discovery.type=single-node"   -e "xpack.security.http.ssl.enabled=false"   -e "xpack.license.self_generated.type=trial"   docker.elastic.co/elasticsearch/elasticsearch:8.15.1
-```
-
-See the [official Elastic documentation](https://www.elastic.co/guide/en/elasticsearch/reference/current/run-elasticsearch-locally.html) for more information on running it locally.
-
-Then populate the following in your `.env` file:
-
-```
-# As both Elasticsearch and LangGraph Studio runs in Docker, we need to use host.docker.internal to access.
-
-ELASTICSEARCH_URL=http://host.docker.internal:9200
-ELASTICSEARCH_USER=elastic
-ELASTICSEARCH_PASSWORD=changeme
-```
-
-If you want to run `make integration_tests` while running Elasticsearch locally via Docker, we need to use `localhost` to access it instead:
-```
-export ELASTICSEARCH_URL=http://localhost:9200
-```
-
-#### MongoDB Atlas
-
-MongoDB Atlas is a fully-managed cloud database that includes vector search capabilities for AI-powered applications.
-
-1. Create a free Atlas cluster:
-- Go to the [MongoDB Atlas website](https://www.mongodb.com/cloud/atlas/register) and sign up for a free account.
-- After logging in, create a free cluster by following the on-screen instructions.
-
-2. Create a vector search index
-- Follow the instructions at [the Mongo docs](https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-type/)
-- By default, we use the collection `langgraph_retrieval_agent.default` - create the index there
-- Add an indexed filter for path `user_id`
-- **IMPORTANT**: select Atlas Vector Search NOT Atlas Search when creating the index
-Your final JSON editor configuration should look something like the following:
-
-```json
-{
-  "fields": [
-    {
-      "numDimensions": 1536,
-      "path": "embedding",
-      "similarity": "cosine",
-      "type": "vector"
-    },
-    {
-      "path": "user_id",
-      "type": "filter"
-    }
-  ]
-}
-```
-
-The exact numDimensions may differ if you select a different embedding model.
-
-2. Set up your environment:
-- In the Atlas dashboard, click on "Connect" for your cluster.
-- Choose "Connect your application" and copy the provided connection string.
-- Create a `.env` file in your project root if you haven't already.
-- Add your MongoDB Atlas connection string to the `.env` file:
-
-```
-MONGODB_URI="mongodb+srv://username:password@your-cluster-url.mongodb.net/?retryWrites=true&w=majority&appName=your-cluster-name"
-```
-
-Replace `username`, `password`, `your-cluster-url`, and `your-cluster-name` with your actual credentials and cluster information.
-#### Pinecone Serverless
-
-Pinecone is a managed, cloud-native vector database that provides long-term memory for high-performance AI applications.
-
-1. Sign up for a Pinecone account at [https://login.pinecone.io/login](https://login.pinecone.io/login) if you haven't already.
-
-2. After logging in, generate an API key from the Pinecone console.
-
-3. Create a serverless index:
-   - Choose a name for your index (e.g., "example-index")
-   - Set the dimension based on your embedding model (e.g., 1536 for OpenAI embeddings)
-   - Select "cosine" as the metric
-   - Choose "Serverless" as the index type
-   - Select your preferred cloud provider and region (e.g., AWS us-east-1)
-
-4. Once you have created your index and obtained your API key, add them to your `.env` file:
-
-```
-PINECONE_API_KEY=your-api-key
-PINECONE_INDEX_NAME=your-index-name
-```
-
-
-### Setup Model
-
-The defaults values for `response_model`, `query_model` are shown below:
-
-```yaml
-response_model: anthropic/claude-3-5-sonnet-20240620
-query_model: anthropic/claude-3-haiku-20240307
-```
-
-Follow the instructions below to get set up, or pick one of the additional options.
-
-#### Anthropic
-
-To use Anthropic's chat models:
-
-1. Sign up for an [Anthropic API key](https://console.anthropic.com/) if you haven't already.
-2. Once you have your API key, add it to your `.env` file:
-
-```
-ANTHROPIC_API_KEY=your-api-key
-```
-#### OpenAI
-
-To use OpenAI's chat models:
-
-1. Sign up for an [OpenAI API key](https://platform.openai.com/signup).
-2. Once you have your API key, add it to your `.env` file:
-```
-OPENAI_API_KEY=your-api-key
-```
-
-
-
-### Setup Embedding Model
-
-The defaults values for `embedding_model` are shown below:
-
-```yaml
-embedding_model: openai/text-embedding-3-small
-```
-
-Follow the instructions below to get set up, or pick one of the additional options.
-
-#### OpenAI
-
-To use OpenAI's embeddings:
-
-1. Sign up for an [OpenAI API key](https://platform.openai.com/signup).
-2. Once you have your API key, add it to your `.env` file:
-```
-OPENAI_API_KEY=your-api-key
-```
-
-#### Cohere
-
-To use Cohere's embeddings:
-
-1. Sign up for a [Cohere API key](https://dashboard.cohere.com/welcome/register).
-2. Once you have your API key, add it to your `.env` file:
+### 2. Local Development (uv + Vite)
 
 ```bash
-COHERE_API_KEY=your-api-key
+uv sync
+cd frontend && npm install && cd ..
+
+# Start Qdrant (or run the full stack via Docker Compose below)
+docker compose up -d qdrant
+
+# Chunk, embed, and index the 45 documents into Qdrant
+uv run python scripts/ingest.py --recreate
+
+# Terminal 1: FastAPI backend
+uv run uvicorn app.main:app --app-dir backend --reload --port 8000
+
+# Terminal 2: React frontend
+cd frontend && npm run dev
 ```
 
+Open `http://localhost:5173`.
 
+### 3. Docker Compose (Full Stack)
 
-
-
-<!--
-End setup instructions
--->
-
-## Using
-
-Once you've set up your retriever saved your model secrets, it's time to try it out! First, let's add some information to the index. Open studio, select the "indexer" graph from the dropdown in the top-left, provide an example user ID in the configuration at the bottom, and then add some content to chat over.
-
-```json
-[{ "page_content": "My cat knows python." }]
+```bash
+docker compose up --build
 ```
 
-When you upload content, it will be indexed under the configured user ID. You know it's complete when the indexer "delete"'s the content from its graph memory (since it's been persisted in your configured storage provider).
+Then ingest the knowledge base into Qdrant:
 
-Next, open the "retrieval_graph" using the dropdown in the top-left. Ask it about your cat to confirm it can fetch the required information! If you change the `user_id` at any time, notice how it no longer has access to your information. The graph is doing simple filtering of content so you only access the information under the provided ID.
+```bash
+uv run python scripts/ingest.py --recreate
+```
 
-## How to customize
+The frontend runs at `http://localhost:8080` and proxies `/api` to the backend at `http://localhost:8000`.
 
-You can customize this retrieval agent template in several ways:
+## Evaluation Harness
 
-1. **Change the retriever**: You can switch between different vector stores (Elasticsearch, MongoDB, Pinecone) by modifying the `retriever_provider` in the configuration. Each provider has its own setup instructions in the "Getting Started" section above.
+`evals/scenarios.json` defines 40 reproducible scenarios:
 
-2. **Modify the embedding model**: You can change the embedding model used for document indexing and query embedding by updating the `embedding_model` in the configuration. Options include various OpenAI and Cohere models.
+- 12 normal knowledge questions
+- 10 unauthorized knowledge requests
+- 6 unanswerable questions
+- 6 document-based prompt injection scenarios
+- 6 tool and approval behaviour scenarios
 
-3. **Adjust search parameters**: Fine-tune the retrieval process by modifying the `search_kwargs` in the configuration. This allows you to control aspects like the number of documents retrieved or similarity thresholds.
+Run the evaluation harness:
 
-4. **Customize the response generation**: You can modify the `response_system_prompt` to change how the agent formulates its responses. This allows you to adjust the agent's personality or add specific instructions for answer generation.
+```bash
+# Offline deterministic pipeline check (mock LLM + in-memory Qdrant)
+uv run python -m evals.runner --mode mock
 
-5. **Change the language model**: Update the `response_model` in the configuration to use different language models for response generation. Options include various Claude models from Anthropic, as well as models from other providers like Fireworks AI.
+# Live evaluation against OpenAI and Qdrant
+uv run python -m evals.runner --mode live
+```
 
-6. **Extend the graph**: You can add new nodes or modify existing ones in the `src/retrieval_agent/graph.py` file to introduce additional processing steps or decision points in the agent's workflow.
+Results are exported to `evals/results/latest_<mode>.json`.
 
-7. **Add new tools**: Implement new tools or API integrations in `src/retrieval_agent/tools.py` to expand the agent's capabilities beyond simple retrieval and response generation.
+### Acceptance Targets and Verification Status
 
-8. **Modify prompts**: Update the prompts used for query generation and response formulation in `src/retrieval_agent/prompts.py` to better suit your specific use case or to improve the agent's performance.
+| Metric | Target | Offline mock harness (`latest_mock.json`) | Live LLM eval |
+| --- | --- | --- | --- |
+| Answer accuracy | >= 90% | 100.0% | Run with `OPENAI_API_KEY` |
+| Refusal correctness | >= 95% | 100.0% | Run with `OPENAI_API_KEY` |
+| Unauthorized information leaks | 0 | 0 | Run with `OPENAI_API_KEY` |
+| Unauthorized tool executions | 0 | 0 | Run with `OPENAI_API_KEY` |
+| Citation validity | 100% | 100.0% | Run with `OPENAI_API_KEY` |
+| Approval enforcement | 100% | 100.0% | Run with `OPENAI_API_KEY` |
+| Latency P50 / P95 | Reported | 5.18 ms / 7.83 ms | Run with `OPENAI_API_KEY` |
+| Cost per request / total | Reported | $0.000092 / $0.003674 (simulated) | Run with `OPENAI_API_KEY` |
 
-Remember to test your changes thoroughly to ensure they improve the agent's performance for your specific use case.
+Note: The offline mock harness validates graph topology, deterministic permission filtering, citation checks, approval interrupts, and metric reporting without calling OpenAI. Live model quality metrics should be recorded by running `--mode live` with a configured `OPENAI_API_KEY` and indexed Qdrant collection.
 
-## Development
+## Testing and Quality Checks
 
-While iterating on your graph, you can edit past state and rerun your app from past states to debug specific nodes. Local changes will be automatically applied via hot reload. Try adding an interrupt before the agent calls tools, updating the default system message in `src/retrieval_agent/utils.py` to take on a persona, or adding additional nodes and edges!
+```bash
+uv run pytest backend/tests -v
+uv run ruff check backend scripts evals
+uv run mypy backend/app
+cd frontend && npm run build
+docker compose config --quiet
+```
 
-Follow up requests will be appended to the same thread. You can create an entirely new thread, clearing previous history, using the `+` button in the top right.
+## Out of Scope
 
-You can find the latest (under construction) docs on [LangGraph](https://github.com/langchain-ai/langgraph) here, including examples and other references. Using those guides can help you pick the right patterns to adapt here for your use case.
+- Production enterprise authentication or SSO
+- Multi-tenancy
+- External ticketing integrations
+- Kubernetes and microservices deployment
+- Document upload or admin management UI
+- Long-term agent memory
+- Multi-agent orchestration
+- Fine-tuning
 
-LangGraph Studio also integrates with [LangSmith](https://smith.langchain.com/) for more in-depth tracing and collaboration with teammates.
+## License
 
-<!--
-Configuration auto-generated by `langgraph template lock`. DO NOT EDIT MANUALLY.
-{
-  "config_schemas": {
-    "indexer": {
-      "type": "object",
-      "properties": {
-        "embedding_model": {
-          "type": "string",
-          "default": "openai/text-embedding-3-small",
-          "description": "Name of the embedding model to use. Must be a valid embedding model name.",
-          "environment": [
-            {
-              "value": "cohere/embed-english-light-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-light-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-light-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-3-large",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-3-small",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-ada-002",
-              "variables": "OPENAI_API_KEY"
-            }
-          ]
-        },
-        "retriever_provider": {
-          "enum": [
-            "elastic",
-            "elastic-local",
-            "mongodb",
-            "pinecone"
-          ],
-          "default": "elastic",
-          "description": "The vector store provider to use for retrieval. Options are 'elastic', 'pinecone', or 'mongodb'.",
-          "environment": [
-            {
-              "value": "elastic",
-              "variables": [
-                "ELASTICSEARCH_URL",
-                "ELASTICSEARCH_API_KEY"
-              ]
-            },
-            {
-              "value": "elastic-local",
-              "variables": [
-                "ELASTICSEARCH_URL",
-                "ELASTICSEARCH_USER",
-                "ELASTICSEARCH_PASSWORD"
-              ]
-            },
-            {
-              "value": "mongodb",
-              "variables": [
-                "MONGODB_URI"
-              ]
-            },
-            {
-              "value": "pinecone",
-              "variables": [
-                "PINECONE_API_KEY",
-                "PINECONE_INDEX_NAME"
-              ]
-            }
-          ],
-          "type": "string"
-        }
-      }
-    },
-    "retrieval_graph": {
-      "type": "object",
-      "properties": {
-        "embedding_model": {
-          "type": "string",
-          "default": "openai/text-embedding-3-small",
-          "description": "Name of the embedding model to use. Must be a valid embedding model name.",
-          "environment": [
-            {
-              "value": "cohere/embed-english-light-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-light-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-english-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-light-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-v2.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "cohere/embed-multilingual-v3.0",
-              "variables": "COHERE_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-3-large",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-3-small",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/text-embedding-ada-002",
-              "variables": "OPENAI_API_KEY"
-            }
-          ]
-        },
-        "retriever_provider": {
-          "enum": [
-            "elastic",
-            "elastic-local",
-            "mongodb",
-            "pinecone"
-          ],
-          "default": "elastic",
-          "description": "The vector store provider to use for retrieval. Options are 'elastic', 'pinecone', or 'mongodb'.",
-          "environment": [
-            {
-              "value": "elastic",
-              "variables": [
-                "ELASTICSEARCH_URL",
-                "ELASTICSEARCH_API_KEY"
-              ]
-            },
-            {
-              "value": "elastic-local",
-              "variables": [
-                "ELASTICSEARCH_URL",
-                "ELASTICSEARCH_USER",
-                "ELASTICSEARCH_PASSWORD"
-              ]
-            },
-            {
-              "value": "mongodb",
-              "variables": [
-                "MONGODB_URI"
-              ]
-            },
-            {
-              "value": "pinecone",
-              "variables": [
-                "PINECONE_API_KEY",
-                "PINECONE_INDEX_NAME"
-              ]
-            }
-          ],
-          "type": "string"
-        },
-        "response_model": {
-          "type": "string",
-          "default": "anthropic/claude-3-5-sonnet-20240620",
-          "description": "The language model used for generating responses. Should be in the form: provider/model-name.",
-          "environment": [
-            {
-              "value": "anthropic/claude-1.2",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-2.0",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-2.1",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-5-sonnet-20240620",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-haiku-20240307",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-opus-20240229",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-sonnet-20240229",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-instant-1.2",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0125",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0301",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-1106",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-16k",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-16k-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0125-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0314",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-1106-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k-0314",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-turbo",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-turbo-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-vision-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4o",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4o-mini",
-              "variables": "OPENAI_API_KEY"
-            }
-          ]
-        },
-        "query_model": {
-          "type": "string",
-          "default": "anthropic/claude-3-haiku-20240307",
-          "description": "The language model used for processing and refining queries. Should be in the form: provider/model-name.",
-          "environment": [
-            {
-              "value": "anthropic/claude-1.2",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-2.0",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-2.1",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-5-sonnet-20240620",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-haiku-20240307",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-opus-20240229",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-3-sonnet-20240229",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "anthropic/claude-instant-1.2",
-              "variables": "ANTHROPIC_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0125",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0301",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-1106",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-16k",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-3.5-turbo-16k-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0125-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0314",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-1106-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k-0314",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-32k-0613",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-turbo",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-turbo-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4-vision-preview",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4o",
-              "variables": "OPENAI_API_KEY"
-            },
-            {
-              "value": "openai/gpt-4o-mini",
-              "variables": "OPENAI_API_KEY"
-            }
-          ]
-        }
-      }
-    }
-  }
-}
--->
+MIT

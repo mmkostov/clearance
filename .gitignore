@@ -175,3 +175,12 @@ skills/
 .env
 .env.*
 !.env.example
+
+# Runtime data & local builds
+data/
+*.db
+*.db-wal
+*.db-shm
+frontend/node_modules/
+frontend/dist/
+evals/results/run_*.json
