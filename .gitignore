@@ -161,3 +161,17 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 .DS_Store
+
+# AI coding agent directories
+.agent/
+.agents/
+.claude/
+.cursor/
+.gemini/
+.codex/
+skills/
+
+# Secrets
+.env
+.env.*
+!.env.example

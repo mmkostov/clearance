@@ -1,0 +1,61 @@
+{
+  "skills": {
+    "api-security-best-practices": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "37a80c0cbf22d07762159adbe81ee7e6cf34f82ce7583e2169cf2093d47de19c",
+      "skillPath": "skills/api-security-best-practices/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "docker-expert": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "9349fd5c99f7174d33bcf70c08441342fdb07e41c8892c0ac2a4a55303f44304",
+      "skillPath": "skills/docker-expert/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "fastapi-pro": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "daefb19d3ee8e410cd202c5851aacb236a17ae5054b3df84dd9e17ffef6312b0",
+      "skillPath": "skills/fastapi-pro/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "langgraph": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "c8274e06546c3985d1a6ec2d51847e84e867608318ed038a0509cc43049642f0",
+      "skillPath": "skills/langgraph/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "llm-evaluation": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "02a679cdb02b5c1566dbf93153f2a798e07a2287012f6d666d72076812a04df1",
+      "skillPath": "skills/llm-evaluation/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "python-testing-patterns": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "a8331769b8f319b23fccfa6da84fa928e705850ebe276b5b0200d13cf0cea5e1",
+      "skillPath": "skills/python-testing-patterns/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "rag-implementation": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "5700767493440534f140b21a1ea443e288603da7244906c322f536c45188f264",
+      "skillPath": "skills/rag-implementation/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "react-best-practices": {
+      "commit": "85e53c58f74fc96cca5a0bc5cdf904d1dc159c2e",
+      "computedHash": "737e7cf213903bbae21904390855f049159da91f4406791b1ffc7fc7b2bd614d",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
