@@ -107,9 +107,29 @@ def make_verify_node(deps: GraphDependencies) -> Any:
                 }
             )
 
+        # Semantic check 4: independent LLM verification that evidence supports claims.
+        semantic_result = await deps.llm.verify_claims(
+            query=state.get("original_query", ""),
+            answer=answer,
+            claims_with_evidence=claims_with_evidence,
+        )
+        decision = semantic_result.data
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
-        semantic_result = None
-        decision_reason = "Deterministic citation checks passed."
+
+        if not decision.all_supported:
+            return {
+                "verification_passed": False,
+                "verification_reason": decision.reason,
+                "citations": [],
+                "token_usage": semantic_result.to_usage_dict(),
+                "trace": [
+                    {
+                        "node": "Verifier",
+                        "summary": "failed (claim not supported by evidence)",
+                        "duration_ms": elapsed_ms,
+                    }
+                ],
+            }
 
         citations: list[dict[str, Any]] = []
         for idx, cid in enumerate(referenced_ids, start=1):
@@ -129,12 +149,12 @@ def make_verify_node(deps: GraphDependencies) -> Any:
 
         return {
             "verification_passed": True,
-            "verification_reason": decision_reason,
+            "verification_reason": decision.reason,
             "citations": citations,
             "final_answer": answer,
             "final_status": "answered",
             "messages": [AIMessage(content=answer)],
-            "token_usage": semantic_result.to_usage_dict() if semantic_result else {},
+            "token_usage": semantic_result.to_usage_dict(),
             "trace": [
                 {
                     "node": "Verifier",
