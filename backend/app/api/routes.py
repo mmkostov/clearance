@@ -80,7 +80,7 @@ async def health(request: Request) -> HealthResponse:
     container = request.app.state.container
     sqlite_ok = await container.db.ping()
     qdrant_ok = container.retriever.ping()
-    overall = "ok" if (sqlite_ok and qdrant_ok) else "degraded"
+    overall: Literal["ok", "degraded"] = "ok" if (sqlite_ok and qdrant_ok) else "degraded"
     return HealthResponse(
         status=overall,
         sqlite="ok" if sqlite_ok else "unreachable",
