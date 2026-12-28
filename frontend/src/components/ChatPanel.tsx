@@ -1,73 +1,127 @@
-import { useState, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMessage, Citation, ResponseStatus, TraceStep } from "../types/api";
+import {
+  CheckCircleIcon,
+  ChevronIcon,
+  ClockIcon,
+  FileDocIcon,
+  SendIcon,
+  ShieldOffIcon,
+  TraceIcon,
+} from "./icons";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
+  activeRoleLabel: string;
   isLoading: boolean;
   error: string | null;
   onSend: (text: string) => void;
+  onDismissError: () => void;
 }
 
-const EXAMPLE_PROMPTS = [
-  "How does production deployment work?",
-  "How often are production backups performed?",
-  "What are the salary bands?",
-  "Check status of ticket TKT-1002",
-  "Create a high priority support ticket for a database connectivity issue",
+interface StarterPrompt {
+  label: string;
+  prompt: string;
+  hint: string;
+}
+
+const STARTER_PROMPTS: StarterPrompt[] = [
+  {
+    label: "Deployment pipeline",
+    prompt: "How does production deployment work?",
+    hint: "Grounded answer for Engineering, refusal for General",
+  },
+  {
+    label: "Salary bands",
+    prompt: "What are the salary bands?",
+    hint: "Grounded answer for HR & Finance, refusal elsewhere",
+  },
+  {
+    label: "Backup schedule",
+    prompt: "How often are production backups performed?",
+    hint: "Verifies cited chunk excerpts",
+  },
+  {
+    label: "Check ticket",
+    prompt: "Check status of ticket TKT-1002",
+    hint: "Read-only tool call, runs immediately",
+  },
+  {
+    label: "Create ticket",
+    prompt: "Create a high priority support ticket for a database connectivity issue",
+    hint: "State-changing tool, pauses for approval",
+  },
 ];
 
-function StatusBadge({ status }: { status: ResponseStatus }) {
-  const labels: Record<ResponseStatus, string> = {
-    answered: "Grounded",
-    refused: "Refused",
-    escalated: "Escalated",
-    pending_approval: "Pending approval",
-    executed: "Executed",
-    cancelled: "Cancelled",
-  };
+const STATUS_CONFIG: Record<
+  ResponseStatus,
+  { label: string; detail: string; tone: "ok" | "warn" | "deny" }
+> = {
+  answered: { label: "Grounded", detail: "Verified citations", tone: "ok" },
+  executed: { label: "Executed", detail: "Completed", tone: "ok" },
+  pending_approval: {
+    label: "Awaiting approval",
+    detail: "Paused before execution",
+    tone: "warn",
+  },
+  refused: { label: "Refused", detail: "Policy boundary", tone: "deny" },
+  escalated: { label: "Escalated", detail: "Answer withheld", tone: "deny" },
+  cancelled: { label: "Cancelled", detail: "Rejected in review", tone: "deny" },
+};
 
+const StatusStamp = memo(function StatusStamp({ status }: { status: ResponseStatus }) {
+  const cfg = STATUS_CONFIG[status];
   return (
-    <div className="status-row">
-      <span className={`status-pill status-${status}`}>{labels[status]}</span>
-      {status === "answered" ? (
-        <span className="status-note">Verified citations</span>
-      ) : null}
+    <div className="stamp-row">
+      <span className={`stamp stamp-${cfg.tone}`}>
+        {cfg.tone === "ok" ? (
+          <CheckCircleIcon />
+        ) : cfg.tone === "warn" ? (
+          <ClockIcon />
+        ) : (
+          <ShieldOffIcon />
+        )}
+        <span>{cfg.label}</span>
+      </span>
+      <span className="stamp-detail">{cfg.detail}</span>
     </div>
   );
-}
+});
 
-function CitationCard({ citation }: { citation: Citation }) {
+const CitationItem = memo(function CitationItem({ citation }: { citation: Citation }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className="citation-card">
+    <div className={expanded ? "dossier is-open" : "dossier"}>
       <button
         type="button"
-        className="citation-toggle"
+        className="dossier-trigger"
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
       >
-        <span className="citation-title">
-          [{citation.index}] {citation.title}
+        <span className="dossier-index">{citation.index}</span>
+        <FileDocIcon className="dossier-icon" />
+        <span className="dossier-title">{citation.title}</span>
+        <span className="dossier-code" translate="no">
+          {citation.chunk_id}
         </span>
-        <span className="citation-meta">
-          {citation.chunk_id} · {citation.authorized_groups.join(", ")} ·{" "}
-          {expanded ? "Hide excerpt" : "View excerpt"}
-        </span>
+        <ChevronIcon className={expanded ? "chevron is-rotated" : "chevron"} />
       </button>
       {expanded ? (
-        <div className="citation-excerpt">
-          <p>{citation.excerpt}</p>
-          <span className="citation-version">
-            Version {citation.version} · Updated {citation.last_updated}
-          </span>
+        <div className="dossier-body">
+          <blockquote className="dossier-excerpt">{citation.excerpt}</blockquote>
+          <div className="dossier-footer">
+            <span>Scope: {citation.authorized_groups.join(", ")}</span>
+            <span>Version {citation.version}</span>
+            <span>Updated {citation.last_updated}</span>
+          </div>
         </div>
       ) : null}
     </div>
   );
-}
+});
 
-function ExecutionTrace({
+const TraceRail = memo(function TraceRail({
   trace,
   latencyMs,
 }: {
@@ -80,38 +134,88 @@ function ExecutionTrace({
     return null;
   }
 
-  const seconds = latencyMs !== undefined ? `${(latencyMs / 1000).toFixed(2)}s` : "";
+  const totalLabel =
+    latencyMs !== undefined ? `${(latencyMs / 1000).toFixed(2)}s` : `${trace.length} steps`;
 
   return (
-    <div className="trace-box">
+    <div className="trace">
       <button
         type="button"
-        className="trace-toggle"
+        className="trace-trigger"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
       >
+        <TraceIcon className="trace-icon" />
         <span>Execution trace</span>
         <span className="trace-meta">
-          {seconds ? `${seconds} · ` : ""}
-          {open ? "Hide" : "Show"} ({trace.length} steps)
+          <span className="tabular">{totalLabel}</span>
+          <span className="trace-count">{trace.length} steps</span>
         </span>
+        <ChevronIcon className={open ? "chevron is-rotated" : "chevron"} />
       </button>
       {open ? (
-        <ul className="trace-list">
+        <ol className="trace-rail">
           {trace.map((step, idx) => (
-            <li key={`${step.node}-${idx}`} className="trace-item">
-              <span className="trace-node">{step.node}:</span> {step.summary}
-              <span className="trace-duration">{step.duration_ms.toFixed(1)} ms</span>
+            <li key={`${step.node}-${idx}`} className="trace-step">
+              <span className="trace-dot" aria-hidden="true" />
+              <div className="trace-step-body">
+                <span className="trace-node">{step.node}</span>
+                <span className="trace-summary">{step.summary}</span>
+              </div>
+              <span className="trace-ms tabular">{step.duration_ms.toFixed(1)} ms</span>
             </li>
           ))}
-        </ul>
+        </ol>
       ) : null}
     </div>
   );
-}
+});
 
-export function ChatPanel({ messages, isLoading, error, onSend }: ChatPanelProps) {
+const MessageItem = memo(function MessageItem({ message }: { message: ChatMessage }) {
+  if (message.role === "user") {
+    return (
+      <article className="turn turn-user">
+        <div className="user-bubble">{message.content}</div>
+      </article>
+    );
+  }
+
+  return (
+    <article className="turn turn-assistant">
+      {message.status ? <StatusStamp status={message.status} /> : null}
+      <p className="assistant-prose">{message.content}</p>
+
+      {message.citations && message.citations.length > 0 ? (
+        <div className="dossier-list" aria-label="Source citations">
+          {message.citations.map((citation) => (
+            <CitationItem key={citation.chunk_id} citation={citation} />
+          ))}
+        </div>
+      ) : null}
+
+      {message.trace && message.trace.length > 0 ? (
+        <TraceRail trace={message.trace} latencyMs={message.metrics?.latency_ms} />
+      ) : null}
+    </article>
+  );
+});
+
+export function ChatPanel({
+  messages,
+  activeRoleLabel,
+  isLoading,
+  error,
+  onSend,
+  onDismissError,
+}: ChatPanelProps) {
   const [input, setInput] = useState("");
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (messages.length > 0 || isLoading) {
+      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages.length, isLoading]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -124,89 +228,99 @@ export function ChatPanel({ messages, isLoading, error, onSend }: ChatPanelProps
   }
 
   return (
-    <section className="panel chat-panel" aria-label="Conversation">
-      <div className="panel-header">
-        <h2 className="panel-title">Conversation</h2>
-      </div>
+    <section
+      id="conversation"
+      className="conversation-column"
+      aria-label="Conversation"
+    >
+      <div className="stream" role="log" aria-live="polite" aria-relevant="additions">
+        <div className="stream-inner">
+          {messages.length === 0 ? (
+            <div className="welcome">
+              <h1 className="welcome-title">Ask with verifiable boundaries.</h1>
+              <p className="welcome-subtitle">
+                Currently acting as <strong>{activeRoleLabel}</strong>. Ask the same question
+                across permission groups to compare cited answers against policy refusals, or
+                trigger a write action to inspect human approval.
+              </p>
 
-      <div className="message-list">
-        {messages.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-heading">
-              Ask a question to test permissions, citation verification, or tool approvals.
-            </p>
-            <div className="prompt-chips">
-              {EXAMPLE_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="prompt-chip"
-                  onClick={() => onSend(prompt)}
-                  disabled={isLoading}
-                >
-                  {prompt}
-                </button>
+              <div className="starter-grid">
+                {STARTER_PROMPTS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="starter-card"
+                    onClick={() => onSend(item.prompt)}
+                    disabled={isLoading}
+                  >
+                    <span className="starter-label">{item.label}</span>
+                    <span className="starter-prompt">{item.prompt}</span>
+                    <span className="starter-hint">{item.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="turns">
+              {messages.map((message) => (
+                <MessageItem key={message.id} message={message} />
               ))}
             </div>
-          </div>
-        ) : (
-          messages.map((message) => (
-            <article
-              key={message.id}
-              className={
-                message.role === "user" ? "message message-user" : "message message-assistant"
-              }
-            >
-              <div className="message-content">{message.content}</div>
+          )}
 
-              {message.role === "assistant" && message.citations && message.citations.length > 0 ? (
-                <div className="citations-list">
-                  {message.citations.map((citation) => (
-                    <CitationCard key={citation.chunk_id} citation={citation} />
-                  ))}
-                </div>
-              ) : null}
+          {isLoading ? (
+            <div className="turn turn-assistant loading-turn" role="status">
+              <div className="loading-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+              <span>Checking permissions and verifying sources…</span>
+            </div>
+          ) : null}
 
-              {message.role === "assistant" && message.status ? (
-                <StatusBadge status={message.status} />
-              ) : null}
+          {error ? (
+            <div className="inline-error" role="alert">
+              <span className="inline-error-text">{error}</span>
+              <button type="button" className="btn-link" onClick={onDismissError}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
 
-              {message.role === "assistant" && message.trace && message.trace.length > 0 ? (
-                <ExecutionTrace
-                  trace={message.trace}
-                  latencyMs={message.metrics?.latency_ms}
-                />
-              ) : null}
-            </article>
-          ))
-        )}
-
-        {isLoading ? (
-          <div className="message message-assistant message-loading">
-            Running LangGraph workflow...
-          </div>
-        ) : null}
-
-        {error ? <div className="error-banner">{error}</div> : null}
+          <div ref={endRef} />
+        </div>
       </div>
 
-      <form className="chat-form" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          className="chat-input"
-          placeholder="Ask a question..."
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          disabled={isLoading}
-        />
-        <button
-          type="submit"
-          className="button-primary"
-          disabled={isLoading || input.trim().length === 0}
-        >
-          Send
-        </button>
-      </form>
+      <div className="composer-wrap">
+        <form className="composer" onSubmit={handleSubmit}>
+          <label htmlFor="chat-input" className="sr-only">
+            Ask a question
+          </label>
+          <input
+            id="chat-input"
+            name="message"
+            type="text"
+            autoComplete="off"
+            className="composer-input"
+            placeholder="Ask about deployments, policies, or tickets…"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            disabled={isLoading}
+          />
+          <button
+            type="submit"
+            className="composer-send"
+            disabled={isLoading || input.trim().length === 0}
+            aria-label="Send message"
+          >
+            <SendIcon />
+          </button>
+        </form>
+        <p className="composer-note">
+          Switching permission groups starts an isolated conversation.
+        </p>
+      </div>
     </section>
   );
 }
