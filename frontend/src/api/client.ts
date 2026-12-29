@@ -10,13 +10,22 @@ const API_BASE = "/api";
 async function parseJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(text || `Request failed with status ${response.status}`);
+    let message = `Request failed (${response.status}).`;
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { detail?: string };
+        message = parsed.detail ?? message;
+      } catch {
+        message = text;
+      }
+    }
+    throw new Error(message);
   }
   return (await response.json()) as T;
 }
 
-export async function fetchIdentities(): Promise<IdentityInfo[]> {
-  const response = await fetch(`${API_BASE}/identities`);
+export async function fetchIdentities(signal?: AbortSignal): Promise<IdentityInfo[]> {
+  const response = await fetch(`${API_BASE}/identities`, { signal });
   return parseJson<IdentityInfo[]>(response);
 }
 
@@ -39,8 +48,8 @@ export async function sendChatMessage(
   return parseJson<ChatResponse>(response);
 }
 
-export async function fetchApprovals(): Promise<ApprovalRecord[]> {
-  const response = await fetch(`${API_BASE}/approvals?status=pending`);
+export async function fetchApprovals(signal?: AbortSignal): Promise<ApprovalRecord[]> {
+  const response = await fetch(`${API_BASE}/approvals?status=pending`, { signal });
   return parseJson<ApprovalRecord[]>(response);
 }
 
