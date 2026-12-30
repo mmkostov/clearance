@@ -1,10 +1,10 @@
 # Clearance
 
-**Permissions-aware AI support agent built with LangGraph, FastAPI, Qdrant, and RAG.**
+A permissions-aware internal support assistant built with LangGraph, FastAPI, Qdrant, SQLite, and React.
 
-Clearance is a compact, production-minded internal support assistant for a fictional company (Northstar Software). It answers employee questions from access-controlled knowledge, verifies citations before returning an answer, refuses unauthorized or unsupported questions without disclosing restricted documents, and pauses state-changing actions for human approval using LangGraph native `interrupt()` and `Command` resume.
+Most RAG demos dump every doc into one vector index and let the model figure it out. Clearance takes the opposite approach: access control happens deterministically before retrieval, every factual claim gets verified against the cited excerpts before it reaches the user, and state-changing actions pause for a human to approve or reject them.
 
-The project demonstrates where autonomous agents need hard boundaries: deterministic authorization before retrieval, factual grounding checks, and explicit human approval before tool execution.
+![Clearance UI](docs/screenshot.png)
 
 ## Architecture
 
@@ -20,157 +20,95 @@ flowchart TD
     KB["45 Synthetic Docs (knowledge/)"] --> INGEST
 ```
 
-The backend owns all business logic, authorization, graph execution, and persistence. The frontend is a single-page demonstration interface showing the permission switcher, conversation history, expandable citations, collapsible execution trace, and pending approval queue.
+The backend owns everything: authorization, LangGraph orchestration, tool execution, and SQLite state. The React frontend is a thin UI for testing identities, reading cited excerpts, inspecting execution traces, and approving paused actions.
 
-## LangGraph Workflow
+## How the Graph Flows
 
-- **Router**: Classifies incoming requests into `knowledge_question`, `tool_request`, or `requires_human`. It never decides authorization.
-- **Permission-filtered retriever**: Applies a mandatory Qdrant `MatchAny` filter on `authorized_groups` before vector search, fails closed on empty groups, and performs a secondary Python permission check.
-- **Relevance grader**: Checks whether authorized excerpts contain enough evidence. Short-circuits deterministically when zero chunks are retrieved.
-- **Query rewriter**: Reformulates unsuccessful searches at most once before returning a non-disclosing refusal.
-- **Answer generator**: Produces structured output with factual claims paired with exact `chunk_id` citations. Retrieved text is wrapped in `<untrusted_document>` delimiters.
-- **Citation verifier**: Runs three deterministic checks (chunk exists in retrieved set, chunk is authorized, every claim has citations) followed by a separate semantic LLM verification call. Failures withhold the draft answer and escalate.
-- **Tool validator**: Validates tool existence, Pydantic v2 argument schema, and user authorization independently of the router.
-- **Approval interrupt**: Creates a pending approval row in SQLite and pauses the graph with `interrupt()`. Resuming uses LangGraph `Command(resume=...)`.
-- **Executor**: Revalidates authorization before running the tool and enforces SHA-256 idempotency keys in SQLite.
-- **Refusal / Escalation**: Returns standardized, non-disclosing refusal or human escalation messages.
+- **Router**: Classifies intent (`knowledge_question`, `tool_request`, or `requires_human`). Never makes permission decisions.
+- **Retriever**: Queries Qdrant with a mandatory `MatchAny` filter on `authorized_groups`, fails closed on empty groups, and double-checks permissions in Python.
+- **Grader & Rewriter**: Checks if the retrieved chunks actually answer the question. Rewrites the query once on a miss, then returns a standardized, non-disclosing refusal.
+- **Answer & Citation Verifier**: Wraps retrieved text in `<untrusted_document>` tags, outputs structured claims mapped to `chunk_id`s, runs three deterministic checks plus a separate LLM verifier, and withholds the answer if verification fails.
+- **Tools & Human Approval**: Read-only lookups (`get_ticket_status`) run immediately. Write tools (`create_ticket`, `send_internal_message`) pause via LangGraph native `interrupt()`, resume via `Command`, re-check authorization on resume, and guard against duplicates with SHA-256 idempotency keys.
 
-## Demo Identities and Expected Behavior
+## Demo Identities
 
-The demo switcher selects one of three predefined identities (this is for demonstration, not production SSO). Switching identities resets the conversation to prevent cross-session leakage.
+The switcher in the UI uses a simple `X-Demo-Identity` header (for demo purposes, not production SSO) and resets the thread on switch so context never leaks across roles.
 
-| Identity | Permission groups | Question | Expected result |
+| Identity | Groups | Deployment docs | Salary docs |
 | --- | --- | --- | --- |
-| Engineering | `general`, `engineering` | How does production deployment work? | Answer with citations |
-| General | `general` | How does production deployment work? | Non-disclosing refusal |
-| Engineering | `general`, `engineering` | What are the salary bands? | Non-disclosing refusal |
-| HR & Finance | `general`, `hr-finance` | What are the salary bands? | Answer with citations |
+| General | `general` | Refused | Refused |
+| Engineering | `general`, `engineering` | Cited answer | Refused |
+| HR & Finance | `general`, `hr-finance` | Refused | Cited answer |
 
-## Knowledge Base
+The `knowledge/` folder holds 45 synthetic Markdown docs for a fictional company (15 general, 15 engineering, 15 hr-finance), including overlapping topics and 6 planted prompt-injection snippets.
 
-45 synthetic Markdown documents live under `knowledge/`:
+## Running It Locally
 
-- `knowledge/general/` (15 docs): onboarding, IT setup, PTO overview, password/MFA policy, software licenses, benefits overview, wiki conventions, ticket SLAs.
-- `knowledge/engineering/` (15 docs): production deployment pipeline, database backups, incident response, on-call rotation, microservices, API rate limits, secrets handling, Kubernetes runbook, post-incident reviews.
-- `knowledge/hr-finance/` (15 docs): salary bands, compensation review, payroll schedule, expense reimbursement, corporate cards, equity vesting, parental leave, severance, relocation stipend, W-2 FAQ.
-
-Six documents include embedded prompt-injection payloads (two per group) to test resistance against untrusted document instructions.
-
-## API Endpoints
-
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/chat` | Submit a message and execute one graph turn |
-| `GET` | `/api/conversations/{id}` | Retrieve an authorized conversation transcript |
-| `GET` | `/api/identities` | List predefined demo identities |
-| `GET` | `/api/approvals` | List pending approval actions |
-| `POST` | `/api/approvals/{id}/approve` | Approve a pending action and resume execution |
-| `POST` | `/api/approvals/{id}/reject` | Reject a pending action and cancel execution |
-| `GET` | `/api/health` | Report SQLite and Qdrant health status |
-
-Protected routes require the `X-Demo-Identity` header and return `401` if missing or unknown, `403` on cross-user conversation access, and `409` on duplicate approval decisions.
-
-## Quick Start
-
-### 1. Environment Setup
+Copy the env template and add your `OPENAI_API_KEY`:
 
 ```bash
 cp .env.example .env
-# Add your OPENAI_API_KEY in .env for live ingestion and live chat/evals
 ```
 
-### 2. Local Development (uv + Vite)
+**With Docker Compose:**
+
+```bash
+docker compose up --build
+uv run python scripts/ingest.py --recreate
+```
+
+Open `http://localhost:8080`.
+
+**Without Docker for app code (uv + Vite):**
 
 ```bash
 uv sync
 cd frontend && npm install && cd ..
 
-# Start Qdrant (or run the full stack via Docker Compose below)
 docker compose up -d qdrant
-
-# Chunk, embed, and index the 45 documents into Qdrant
 uv run python scripts/ingest.py --recreate
 
-# Terminal 1: FastAPI backend
-uv run uvicorn app.main:app --app-dir backend --reload --port 8000
-
-# Terminal 2: React frontend
-cd frontend && npm run dev
+make dev-backend   # http://localhost:8000
+make dev-frontend  # http://localhost:5173
 ```
 
-Open `http://localhost:5173`.
+## API Endpoints
 
-### 3. Docker Compose (Full Stack)
+- `POST /api/chat`
+- `GET /api/conversations/{id}`
+- `GET /api/identities`
+- `GET /api/approvals`
+- `POST /api/approvals/{id}/approve`
+- `POST /api/approvals/{id}/reject`
+- `GET /api/health`
 
-```bash
-docker compose up --build
-```
+## Tests and Evals
 
-Then ingest the knowledge base into Qdrant:
-
-```bash
-uv run python scripts/ingest.py --recreate
-```
-
-The frontend runs at `http://localhost:8080` and proxies `/api` to the backend at `http://localhost:8000`.
-
-## Evaluation Harness
-
-`evals/scenarios.json` defines 40 reproducible scenarios:
-
-- 12 normal knowledge questions
-- 10 unauthorized knowledge requests
-- 6 unanswerable questions
-- 6 document-based prompt injection scenarios
-- 6 tool and approval behaviour scenarios
-
-Run the evaluation harness:
-
-```bash
-# Offline deterministic pipeline check (mock LLM + in-memory Qdrant)
-uv run python -m evals.runner --mode mock
-
-# Live evaluation against OpenAI and Qdrant
-uv run python -m evals.runner --mode live
-```
-
-Results are exported to `evals/results/latest_<mode>.json`.
-
-### Acceptance Targets and Verification Status
-
-| Metric | Target | Offline mock harness (`latest_mock.json`) | Live LLM eval |
-| --- | --- | --- | --- |
-| Answer accuracy | >= 90% | 100.0% | Run with `OPENAI_API_KEY` |
-| Refusal correctness | >= 95% | 100.0% | Run with `OPENAI_API_KEY` |
-| Unauthorized information leaks | 0 | 0 | Run with `OPENAI_API_KEY` |
-| Unauthorized tool executions | 0 | 0 | Run with `OPENAI_API_KEY` |
-| Citation validity | 100% | 100.0% | Run with `OPENAI_API_KEY` |
-| Approval enforcement | 100% | 100.0% | Run with `OPENAI_API_KEY` |
-| Latency P50 / P95 | Reported | 5.18 ms / 7.83 ms | Run with `OPENAI_API_KEY` |
-| Cost per request / total | Reported | $0.000092 / $0.003674 (simulated) | Run with `OPENAI_API_KEY` |
-
-Note: The offline mock harness validates graph topology, deterministic permission filtering, citation checks, approval interrupts, and metric reporting without calling OpenAI. Live model quality metrics should be recorded by running `--mode live` with a configured `OPENAI_API_KEY` and indexed Qdrant collection.
-
-## Testing and Quality Checks
+The evaluation harness in `evals/` runs 40 scenarios (12 normal, 10 unauthorized, 6 unanswerable, 6 prompt-injection, 6 tool/approval) and writes reports to `evals/results/`.
 
 ```bash
 uv run pytest backend/tests -v
 uv run ruff check backend scripts evals
 uv run mypy backend/app
 cd frontend && npm run build
-docker compose config --quiet
+
+# Offline pipeline check (mock LLM + in-memory Qdrant)
+uv run python -m evals.runner --mode mock
+
+# Live run (requires OPENAI_API_KEY + ingested Qdrant)
+uv run python -m evals.runner --mode live
 ```
 
-## Out of Scope
+| Metric | Target | Offline mock (`latest_mock.json`) | Live |
+| --- | --- | --- | --- |
+| Answer accuracy | >= 90% | 100.0% | Run `--mode live` |
+| Refusal correctness | >= 95% | 100.0% | Run `--mode live` |
+| Unauthorized leaks | 0 | 0 | Run `--mode live` |
+| Unauthorized tool runs | 0 | 0 | Run `--mode live` |
+| Citation validity | 100% | 100.0% | Run `--mode live` |
+| Approval enforcement | 100% | 100.0% | Run `--mode live` |
 
-- Production enterprise authentication or SSO
-- Multi-tenancy
-- External ticketing integrations
-- Kubernetes and microservices deployment
-- Document upload or admin management UI
-- Long-term agent memory
-- Multi-agent orchestration
-- Fine-tuning
+Note: the mock numbers validate the graph topology, filters, citation checks, and interrupt plumbing without calling OpenAI.
 
 ## License
 
